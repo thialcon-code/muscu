@@ -1,0 +1,109 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#1d5fd1"><title>Carnet de muscu</title>
+<meta name="claude:search" content="Carnet de musculation partagé à deux. On y note ses séances, on consulte un calendrier et des courbes de charges et de mensurations.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef0f3;--c:#fff;--t:#171a21;--m:#626a78;--l:#d5d9e0;--a:#1d5fd1;--b:#cf3a2e;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#15181e;--c:#1f242d;--t:#eef0f4;--m:#9aa3b2;--l:#353c49;--a:#6b9dff;--b:#ff7668;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#15181e;--c:#1f242d;--t:#eef0f4;--m:#9aa3b2;--l:#353c49;--a:#6b9dff;--b:#ff7668;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--t);font:17px/1.4 "Barlow Semi Condensed",system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:14px}h1{margin:4px 0 10px}h3{margin:0 0 6px}
+nav,.r{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.r>*{flex:1;min-width:70px}
+button,input,select,textarea{font:inherit;color:var(--t);background:var(--c);border:1px solid var(--l);border-radius:6px;padding:8px;max-width:100%}
+input,textarea{width:100%}button{cursor:pointer;font-weight:600}button.on{background:var(--t);color:var(--bg)}
+.card{background:var(--c);border-radius:8px;padding:12px;margin-bottom:10px;border-left:6px solid var(--l)}
+.thibault{border-color:var(--a)}.tomas{border-color:var(--b)}small,label{color:var(--m)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center;margin-bottom:10px}.cal button{padding:6px 0;min-height:48px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 2px;background:var(--a)}.dot.tomas{background:var(--b)}
+svg{width:100%;height:auto}svg text{fill:var(--m);font-size:11px}
+</style></head><body><main>
+<h1>Carnet de muscu</h1>
+<div id="login" class="card" hidden><label>E-mail<input id="em" type="email" autocomplete="username"></label><label>Mot de passe<input id="pw" type="password" autocomplete="current-password"></label><div class="r"><button id="go" class="on">Se connecter</button></div></div><div id="app" hidden>
+<div class="r" id="who"></div><nav id="nav"></nav><p id="msg">Connexion aux données…</p>
+<section id="seance">
+ <div class="card"><h3 id="ft">Nouvelle séance</h3><label>Date<input type="date" id="date"></label><div id="exos"></div>
+ <datalist id="noms"></datalist>
+ <div class="r"><button id="plus">Ajouter un exercice</button></div><textarea id="com" placeholder="Commentaire (facultatif)"></textarea>
+ <div class="r"><button id="save" class="on">Enregistrer la séance</button><button id="cancel">Vider</button></div></div>
+ <div id="hist"></div>
+</section>
+<section id="calendrier" hidden><div class="r"><button id="prev">Mois précédent</button><button id="next">Mois suivant</button></div><h3 id="mt"></h3><div class="cal" id="cal"></div><div id="day"></div></section>
+<section id="progres" hidden><input id="q" list="noms" placeholder="Chercher un exercice (ex. développé couché)"><div id="prog"></div></section>
+<section id="corps" hidden><div class="card"><h3>Mesures du mois</h3><small>Poids en kg, tours en cm. Laisse vide ce que tu ne mesures pas.</small><label>Date<input type="date" id="md"></label><div class="r" id="mf"></div><button id="msave" class="on">Enregistrer les mesures</button></div><div id="curves"></div></section>
+</div></main><script>
+const $=i=>document.getElementById(i),P={thibault:"Thibault",tomas:"Tomas"},M={poids:"Poids",bras:"Bras",epaules:"Épaules",poitrine:"Poitrine",taille:"Taille",cuisses:"Cuisses",mollets:"Mollets"};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase();
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),fr=d=>String(d).split("-").reverse().join("/");
+let db=null,S=[],B=[],me="thibault",edit=null,month=new Date(),sel=iso(new Date());month.setDate(1);
+try{me=localStorage.getItem("me")==="tomas"?"tomas":"thibault"}catch(e){}
+const say=t=>$("msg").textContent=t;
+function row(x={}){const d=document.createElement("div");d.className="ex";
+d.innerHTML=`<div class="r"><input class="nom" list="noms" placeholder="Exercice"><button aria-label="Retirer l’exercice" style="flex:0">✕</button></div><div class="sets"></div><div class="r"><button class="add">Ajouter une série</button></div><small class="last"></small>`;
+d.querySelector(".nom").value=x.nom??"";const box=d.querySelector(".sets");
+const num=()=>[...box.children].forEach((l,i)=>l.querySelector("b").textContent="Série "+(i+1));
+const line=(v={})=>{const l=document.createElement("div");l.className="r";l.innerHTML=`<b style="flex:0;align-self:end;padding-bottom:8px"></b><label>Répétitions<input class="rp" type="number" min="1"></label><label>Poids (kg)<input class="kg" type="number" min="0" step="0.5"></label><button aria-label="Retirer la série" style="flex:0;min-width:40px;align-self:end">✕</button>`;l.querySelector(".rp").value=v.r??"";l.querySelector(".kg").value=v.kg??"";l.querySelector("button").onclick=()=>{l.remove();num()};box.append(l);num()};
+(x.nom?sets(x):[{}]).forEach(line);d.querySelector(".add").onclick=()=>{const l=box.lastElementChild;line(l?{r:l.querySelector(".rp").value,kg:l.querySelector(".kg").value}:{})};
+d.querySelector("button").onclick=()=>d.remove();d.querySelector(".nom").oninput=()=>last(d);$("exos").append(d);last(d)}
+const sets=e=>Array.isArray(e.series)?e.series:Array(Math.min(+e.s||0,20)).fill({r:e.r,kg:e.kg});
+const txt=e=>sets(e).map(v=>`${v.r} × ${v.kg} kg`).join(" | ");
+function last(d){const n=norm(d.querySelector(".nom").value),p=S.find(s=>s.who===me&&s.id!==edit&&s.date<=$("date").value&&s.exos.some(e=>norm(e.nom)===n));
+d.querySelector(".last").textContent=n&&p?`Dernière fois (${fr(p.date)}) : ${p.exos.filter(e=>norm(e.nom)===n).map(txt).join(", ")}`:""}
+function reset(){edit=null;$("exos").innerHTML="";$("com").value="";$("date").value=iso(new Date());$("ft").textContent="Nouvelle séance de "+P[me];row()}
+const card=(s,btn)=>`<div class="card ${esc(s.who)}"><h3>${esc(P[s.who])}, ${esc(fr(s.date))}</h3>${s.exos.map(e=>`<div>${esc(e.nom)} : ${esc(txt(e))}</div>`).join("")}<small>${esc(s.com)}</small>${btn&&s.who===me?`<div class="r"><button data-e="${esc(s.id)}">Modifier</button><button data-d="seances/${esc(s.id)}">Supprimer</button></div>`:""}</div>`;
+function chart(series,unit){const all=series.flatMap(s=>s.p);if(!all.length)return"<p><small>Pas encore de données.</small></p>";
+const ds=[...new Set(all.map(p=>p[0]))].sort(),t=d=>Date.parse(d),a=t(ds[0]),z=t(ds.at(-1)),lo=Math.min(...all.map(p=>p[1])),hi=Math.max(...all.map(p=>p[1]));
+const x=d=>z>a?35+(t(d)-a)/(z-a)*270:170,y=v=>hi>lo?125-(v-lo)/(hi-lo)*100:75;
+return`<svg viewBox="0 0 340 155" role="img">${series.map(s=>{const p=[...s.p].sort();return`<g style="color:var(--${s.w==="tomas"?"b":"a"})"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${p.map(q=>x(q[0])+","+y(q[1])).join(" ")}"/>${p.map(q=>`<circle cx="${x(q[0])}" cy="${y(q[1])}" r="4" fill="currentColor"/><text x="${x(q[0])}" y="${y(q[1])+(s.w==="tomas"?16:-8)}" text-anchor="middle">${+q[1]}</text>`).join("")}</g>`}).join("")}<text x="4" y="150">${esc(fr(ds[0]))}</text>${z>a?`<text x="336" y="150" text-anchor="end">${esc(fr(ds.at(-1)))}</text>`:""}<text x="4" y="10">${unit}</text></svg>`}
+const legend=`<p><i class="dot"></i>Thibault <i class="dot tomas"></i>Tomas</p>`;
+function render(){
+$("who").innerHTML=`<b>Connecté : ${P[me]}</b><button id="out" style="flex:0">Déconnexion</button>`;
+const names=new Map();S.forEach(s=>s.exos.forEach(e=>names.set(norm(e.nom),e.nom)));$("noms").innerHTML=[...names.values()].map(n=>`<option value="${esc(n)}">`).join("");
+$("hist").innerHTML=S.map(s=>card(s,1)).join("");
+const Y=month.getFullYear(),m=month.getMonth();$("mt").textContent=month.toLocaleDateString("fr-FR",{month:"long",year:"numeric"});
+let h=["lu","ma","me","je","ve","sa","di"].map(j=>`<small>${j}</small>`).join("")+"<span></span>".repeat((month.getDay()+6)%7);
+for(let i=1;i<=new Date(Y,m+1,0).getDate();i++){const d=iso(new Date(Y,m,i));h+=`<button data-day="${d}" class="${d===sel?"on":""}">${i}<br>${Object.keys(P).filter(k=>S.some(s=>s.who===k&&s.date===d)).map(k=>`<i class="dot ${k}" title="${P[k]}"></i>`).join("")}</button>`}
+$("cal").innerHTML=h;$("day").innerHTML=legend+(S.filter(s=>s.date===sel).map(s=>card(s)).join("")||`<small>Aucune séance le ${fr(sel)}.</small>`);
+const q=norm($("q").value),found=[...names.keys()].filter(n=>!q||n.includes(q));
+$("prog").innerHTML=legend+(found.map(n=>{const ser=Object.keys(P).map(w=>({w,p:S.filter(s=>s.who===w).flatMap(s=>{const l=s.exos.filter(e=>norm(e.nom)===n);return l.length?[[s.date,Math.max(...l.flatMap(e=>sets(e).map(v=>+v.kg)))]]:[]})}));
+const rows=S.flatMap(s=>s.exos.filter(e=>norm(e.nom)===n).map(e=>`<div><i class="dot ${esc(s.who)}"></i>${esc(fr(s.date))} : ${esc(txt(e))}</div>`)).slice(0,8);
+return`<div class="card"><h3>${esc(names.get(n))}</h3>${chart(ser,"kg (charge max)")}${rows.join("")}</div>`}).join("")||"<p><small>Aucun exercice trouvé. Enregistre une séance pour voir ta progression.</small></p>");
+const mine=B.find(b=>b.who===me),due=!mine||mine.date.slice(0,7)<iso(new Date()).slice(0,7);
+$("curves").innerHTML=(due?`<p><b>${P[me]}, tes mesures de ce mois sont à faire.</b></p>`:"")+legend+Object.entries(M).map(([k,n])=>`<div class="card"><h3>${n}</h3>${chart(Object.keys(P).map(w=>({w,p:B.filter(b=>b.who===w&&b[k]>0).map(b=>[b.date,+b[k]])})),k==="poids"?"kg":"cm")}</div>`).join("")+B.filter(b=>b.who===me).map(b=>`<div class="r"><span>Mesures du ${esc(fr(b.date))}</span><button style="flex:0" data-d="mesures/${esc(b.id)}">Supprimer</button></div>`).join("")}
+async function write(f){if(!db){say("Impossible d’enregistrer : données non connectées.");return false}
+try{await f();say("Enregistré.");return true}catch(e){say("Échec de l’enregistrement. Vérifie que tu as le droit de modifier cette page.");return false}}
+$("save").onclick=async()=>{const ex=[...document.querySelectorAll(".ex")].map(d=>({nom:d.querySelector(".nom").value.trim(),series:[...d.querySelectorAll(".sets>.r")].map(l=>({r:+l.querySelector(".rp").value,kg:+l.querySelector(".kg").value}))})).filter(e=>e.nom);
+if(!$("date").value||!ex.length||ex.some(e=>!e.series.length||e.series.some(v=>!v.r)))return say("Indique la date, l’exercice et les répétitions de chaque série.");
+$("save").disabled=true;const id=edit||me+"-"+Date.now();if(await write(()=>db.doc("seances/"+id).set({who:me,date:$("date").value,exos:ex,com:$("com").value})))reset();$("save").disabled=false};
+$("msave").onclick=async()=>{const o={who:me,date:$("md").value};let n=0;for(const k in M){const v=+$("m-"+k).value;if(v>0){o[k]=v;n++}}
+if(!o.date||!n)return say("Indique la date et au moins une mesure.");
+if(await write(()=>db.doc(`mesures/${me}-${o.date}`).set(o)))for(const k in M)$("m-"+k).value=""};
+document.onclick=e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+if(d.tab){for(const s of document.querySelectorAll("section"))s.hidden=s.id!==d.tab;for(const t of $("nav").children)t.classList.toggle("on",t===b)}
+if(d.day){sel=d.day;render()}
+if(d.e){const s=S.find(s=>s.id===d.e);reset();edit=s.id;$("exos").innerHTML="";$("date").value=s.date;$("com").value=s.com;s.exos.forEach(row);$("ft").textContent="Modifier la séance";scrollTo(0,0)}
+if(d.d){if(b.textContent!=="Confirmer")b.textContent="Confirmer";else write(()=>db.doc(d.d).delete())}};
+$("nav").innerHTML=[["seance","Séance"],["calendrier","Calendrier"],["progres","Progrès"],["corps","Mensurations"]].map(([k,n],i)=>`<button data-tab="${k}" class="${i?"":"on"}">${n}</button>`).join("");
+$("mf").innerHTML=Object.entries(M).map(([k,n])=>`<label>${n}<input id="m-${k}" type="number" min="0" step="0.1"></label>`).join("");
+$("plus").onclick=()=>row();$("cancel").onclick=reset;$("q").oninput=render;
+$("prev").onclick=()=>{month.setMonth(month.getMonth()-1);render()};$("next").onclick=()=>{month.setMonth(month.getMonth()+1);render()};
+$("md").value=sel;reset();render();
+window.start=(base,who)=>{db=base;me=who;reset();render();
+const sub=(n,f)=>db.collection(n).onSnapshot(q=>{f(q.docs.map(d=>({...d.data(),id:d.id})).filter(x=>P[x.who]&&x.date).sort((a,b)=>b.date.localeCompare(a.date)));say("");render()},()=>say("Lecture refusée ou impossible. Vérifie les règles Firestore."));
+sub("seances",v=>S=v.filter(s=>Array.isArray(s.exos)));sub("mesures",v=>B=v)};
+say("Chargement…");
+</script><script type="module">
+const V="https://www.gstatic.com/firebasejs/12.0.0/firebase-";
+const say=t=>document.getElementById("msg").textContent=t,$=i=>document.getElementById(i);
+try{
+const [A,U,F]=await Promise.all(["app","auth","firestore"].map(n=>import(V+n+".js")));
+const app=A.initializeApp({apiKey:"AIzaSyDPsmIeLtiuokw5KJMkB61B4bEp0utq2us",authDomain:"suivi-musculation-e6041.firebaseapp.com",projectId:"suivi-musculation-e6041",appId:"1:110177303727:web:a997325e6e7a7e5d3fe85a"});
+const auth=U.getAuth(app),fs=F.getFirestore(app);
+const base={doc:p=>({set:o=>F.setDoc(F.doc(fs,p),o),delete:()=>F.deleteDoc(F.doc(fs,p))}),collection:n=>({onSnapshot:(f,e)=>F.onSnapshot(F.collection(fs,n),f,e)})};
+$("go").onclick=()=>U.signInWithEmailAndPassword(auth,$("em").value.trim(),$("pw").value).catch(()=>say("Connexion impossible : vérifie l’e-mail et le mot de passe."));
+U.onAuthStateChanged(auth,u=>{$("login").hidden=!!u;$("app").hidden=!u;if(!u)return say("");window.start(base,u.email.startsWith("tomas")?"tomas":"thibault")});
+document.addEventListener("click",e=>{if(e.target.id==="out")U.signOut(auth).then(()=>location.reload())});
+}catch(e){say("Pas de connexion Internet ou chargement impossible.")}
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script></body></html>
